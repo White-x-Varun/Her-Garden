@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Her Garden</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #05020c;
+            font-family: 'Georgia', serif;
+        }
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+        #overlay {
+            position: absolute;
+            bottom: 10%;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 10;
+            text-align: center;
+            color: #ffffff;
+            text-shadow: 0 0 10px rgba(255, 105, 180, 0.8), 0 0 20px rgba(255, 255, 255, 0.5);
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 2s ease-in-out;
+        }
+        h1 {
+            font-size: 2.5rem;
+            margin: 0 0 10px 0;
+            letter-spacing: 2px;
+            font-weight: 300;
+        }
+        p {
+            font-size: 1.2rem;
+            font-style: italic;
+            margin: 0;
+            opacity: 0.8;
+        }
+        /* Tap to start invitation */
+        #start-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(circle, #1a0826 0%, #05020c 100%);
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: white;
+            cursor: pointer;
+            transition: opacity 1.5s ease;
+        }
+        #start-button {
+            padding: 15px 30px;
+            background: transparent;
+            border: 2px solid rgba(255, 105, 180, 0.6);
+            color: white;
+            font-size: 1.2rem;
+            border-radius: 30px;
+            cursor: pointer;
+            box-shadow: 0 0 15px rgba(255, 105, 180, 0.3);
+            transition: all 0.3s ease;
+        }
+        #start-button:hover {
+            background: rgba(255, 105, 180, 0.2);
+            box-shadow: 0 0 25px rgba(255, 105, 180, 0.8);
+        }
+    </style>
+</head>
+<body>
+    <div id="start-screen">
+        <h2 style="font-weight: 300; margin-bottom: 20px; letter-spacing: 1px;">You said you wanted flowers...</h2>
+        <button id="start-button">Enter Her Garden</button>
+    </div>
+
+    <div id="canvas-container"></div>
+    
+    <div id="overlay">
+        <h1 id="title-text">every flower led me to you</h1>
+    </div>
+
+    <!-- Include Three.js and OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    
+    <script>
+        let scene, camera, renderer, controls;
+        let stars, gardenFlowers, butterflies, herPortrait;
+        let clock = new THREE.Clock();
+        let animationStarted = false;
+
+        const PALETTE = [
+            0xffb7c5, // Cherry Blossom Pink
+            0xff69b4, // Hot Pink
+            0xff94b8, // Pastel Rose
+            0xffd1dc, // Soft Pink
+            0xdda0dd, // Plum/Lavender
+            0xffb3d9, // Fairy Pink
+            0xffffff  // Bright White Accent
+        ];
+
+        document.getElementById('start-screen').addEventListener('click', () => {
+            document.getElementById('start-screen').style.opacity = '0';
+            setTimeout(() => {
+                document.getElementById('start-screen').style.display = 'none';
+                startExperience();
+            }, 1500);
+        });
+
+        function init() {
+            const container = document.getElementById('canvas-container');
+            
+            // Scene & Renderer
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x05020c, 0.015);
+
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+            
+            // Start the camera HIGH and far out in the sky for the spiral transition
+            camera.position.set(0, 50, 45);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.25;
+            container.appendChild(renderer.domElement);
+
+            // Controls
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.maxPolarAngle = Math.PI / 2 - 0.05; // Prevent going underground
+            controls.minDistance = 2;
+            controls.maxDistance = 60;
+
+            // Lights
+            const ambientLight = new THREE.AmbientLight(0x1a0f30, 1.5);
+            scene.add(ambientLight);
+
+            const pointLight = new THREE.PointLight(0xff69b4, 3, 50);
+            pointLight.position.set(0, 5, 0);
+            scene.add(pointLight);
+
+            // Build Scene Objects
+            createSky();
+            createHeartGarden();
+            createButterflies();
+            createHerPortrait();
+
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        // 1. Starry Night Sky (4,000 Twinkling Stars)
+        function createSky() {
+            const starCount = 4000;
+            const geometry = new THREE.BufferGeometry();
+            const positions = new Float32Array(starCount * 3);
+            const scales = new Float32Array(starCount);
+
+            for (let i = 0; i < starCount; i++) {
+                // Distribute stars on a large sphere surrounding the scene
+                const u = Math.random();
+                const v = Math.random();
+                const theta = u * 2.0 * Math.PI;
+                const phi = Math.acos(2.0 * v - 1.0);
+                const r = 150 + Math.random() * 50;
+
+                positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+                positions[i * 3 + 1] = Math.abs(r * Math.sin(phi) * Math.sin(theta)); // Keep above ground
+                positions[i * 3 + 2] = r * Math.cos(phi);
+                
+                scales[i] = Math.random();
+            }
+
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            geometry.setAttribute('scale', new THREE.BufferAttribute(scales, 1));
+
+            // Custom Shader to handle smooth star twinkling
+            const material = new THREE.ShaderMaterial({
+                uniforms: {
+                    time: { value: 0 },
+                    color: { value: new THREE.Color(0xffffff) }
+                },
+                vertexShader: `
+                    uniform float time;
+                    attribute float scale;
+                    varying float vTwinkle;
+                    void main() {
+                        vTwinkle = sin(time * 3.0 + scale * 10.0) * 0.5 + 0.5;
+                        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+                        gl_PointSize = (scale * 2.5 + vTwinkle * 1.5) * (300.0 / -mvPosition.z);
+                        gl_Position = projectionMatrix * mvPosition;
+                    }
+                `,
+                fragmentShader: `
+                    varying float vTwinkle;
+                    uniform vec3 color;
+                    void main() {
+                        float dist = length(gl_PointCoord - vec2(0.5));
+                        if (dist > 0.5) discard;
+                        float alpha = smoothstep(0.5, 0.1, dist) * (0.3 + 0.7 * vTwinkle);
+                        gl_FragColor = vec4(color, alpha);
+                    }
+                `,
+                transparent: true,
+                depthWrite: false,
+                blending: THREE.AdditiveBlending
+            });
+
+            stars = new THREE.Points(geometry, material);
+            scene.add(stars);
+        }
+
+        // 2. Heart Garden (4,200 flowers shaped as a heart)
+        function createHeartGarden() {
+            const flowerCount = 4200;
+            const geometry = new THREE.BufferGeometry();
+            
+            const positions = new Float32Array(flowerCount * 3);
+            const colors = new Float32Array(flowerCount * 3);
+            const customData = new Float32Array(flowerCount * 3); // [seed, scale, speed]
+
+            for (let i = 0; i < flowerCount; i++) {
+                // Heart Parametric Equation (Scaled and flattened on the ground)
+                const t = Math.PI * 2 * Math.random();
+                
+                // Classic heart curve formula
+                let x = 16 * Math.pow(Math.sin(t), 3);
+                let z = -(13 * Math.cos(t) - 5 * Math.cos(2*t) - 2 * Math.cos(3*t) - Math.cos(4*t));
+                
+                // Add natural variance / thickness to the heart border and inner filling
+                const r = Math.random();
+                x *= r;
+                z *= r;
+                
+                const y = Math.sin(x * 0.5) * Math.cos(z * 0.5) * 0.5 - 2.0; // Gentle rolling hill contour
+
+                positions[i * 3] = x * 0.8;
+                positions[i * 3 + 1] = y;
+                positions[i * 3 + 2] = z * 0.8;
+
+                // Pick a color from our romantic palette
+                const col = new THREE.Color(PALETTE[Math.floor(Math.random() * PALETTE.length)]);
+                colors[i * 3] = col.r;
+                colors[i * 3 + 1] = col.g;
+                colors[i * 3 + 2] = col.b;
+
+                // Custom values for animating individual twinkling and waves
+                customData[i * 3] = Math.random(); // Random seed
+                customData[i * 3 + 1] = 0.5 + Math.random() * 0.8; // Flower size scale
+                customData[i * 3 + 2] = 1.0 + Math.random() * 2.0; // Twinkle speed
+            }
+
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+            geometry.setAttribute('customData', new THREE.BufferAttribute(customData, 3));
+
+            // Custom Shader to simulate beautifully glowing flowers twinkling like fairy lights
+            const material = new THREE.ShaderMaterial({
+                uniforms: {
+                    time: { value: 0 },
+                    rippleTime: { value: 0 }
+                },
+                vertexShader: `
+                    uniform float time;
+                    uniform float rippleTime;
+                    attribute vec3 color;
+                    attribute vec3 customData;
+                    varying vec3 vColor;
+                    varying float vGlow;
+                    
+                    void main() {
+                        vColor = color;
+                        float seed = customData.x;
+                        float baseScale = customData.y;
+                        float speed = customData.z;
+
+                        // Twinkle: "0.66 + 0.36 * flicker(t * (S + seed * 9))"
+                        float twinkle = 0.66 + 0.34 * sin(time * speed + seed * 10.0);
+                        vGlow = twinkle;
+
+                        // Calculate ripple wave spreading out from the center
+                        float dist = length(position.xz);
+                        float ripple = sin(dist * 0.8 - rippleTime * 4.0) * 0.3;
+                        
+                        vec3 pos = position;
+                        pos.y += ripple * (1.0 - smoothstep(0.0, 15.0, dist)); // Keep ripples focused in heart center
+
+                        vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+                        gl_PointSize = (baseScale * 12.0 * twinkle) * (300.0 / -mvPosition.z);
+                        gl_Position = projectionMatrix * mvPosition;
+                    }
+                `,
+                fragmentShader: `
+                    varying vec3 vColor;
+                    varying float vGlow;
+                    void main() {
+                        // Soft round glowing flower texture
+                        float dist = length(gl_PointCoord - vec2(0.5));
+                        if (dist > 0.5) discard;
+                        
+                        // Radiant soft-glow core
+                        float alpha = smoothstep(0.5, 0.05, dist);
+                        vec3 finalColor = vColor * vGlow * 1.5;
+                        
+                        // Inner bright core
+                        if(dist < 0.15) {
+                            finalColor += vec3(0.5, 0.3, 0.5) * (0.15 - dist);
+                        }
+                        
+                        gl_FragColor = vec4(finalColor, alpha);
+                    }
+                `,
+                transparent: true,
+                depthWrite: false,
+                blending: THREE.AdditiveBlending
+            });
+
+            gardenFlowers = new THREE.Points(geometry, material);
+            scene.add(gardenFlowers);
+        }
+
+        // 3. Swarming Butterflies (3,000 Glowing Particles Roaming)
+        function createButterflies() {
+            const count = 3000;
+            const geometry = new THREE.BufferGeometry();
+            const positions = new Float32Array(count * 3);
+            const customData = new Float32Array(count * 3); // [unique id, seed, speed]
+
+            for (let i = 0; i < count; i++) {
+                // Spawn in a ring around the heart
+                const theta = Math.random() * Math.PI * 2;
+                const r = 8 + Math.random() * 10;
+                positions[i * 3] = r * Math.cos(theta);
+                positions[i * 3 + 1] = -2 + Math.random() * 8;
+                positions[i * 3 + 2] = r * Math.sin(theta);
+
+                customData[i * 3] = i;
+                customData[i * 3 + 1] = Math.random() * 100;
+                customData[i * 3 + 2] = 0.8 + Math.random() * 1.5;
+            }
+
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            geometry.setAttribute('custom', new THREE.BufferAttribute(customData, 3));
+
+            const material = new THREE.ShaderMaterial({
+                uniforms: {
+                    time: { value: 0 }
+                },
+                vertexShader: `
+                    uniform float time;
+                    attribute vec3 custom;
+                    varying float vBrightness;
+                    
+                    void main() {
+                        float id = custom.x;
+                        float seed = custom.y;
+                        float speed = custom.z;
+
+                        vec3 pos = position;
+                        // Swarm roam logic: gentle orbital motion + noise
+                        float angle = time * 0.15 * speed + seed;
+                        pos.x += sin(angle) * 3.0;
+                        pos.y += cos(time * 0.8 + seed) * 1.5 + 2.0;
+                        pos.z += cos(angle) * 3.0;
+
+                        // Wing flapping representation (brightening/dimming sizing)
+                        float flap = sin(time * 15.0 + seed) * 0.5 + 0.5;
+                        vBrightness = 0.6 + 0.4 * flap;
+
+                        vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+                        gl_PointSize = (1.5 + flap * 2.0) * (300.0 / -mvPosition.z);
+                        gl_Position = projectionMatrix * mvPosition;
+                    }
+                `,
+                fragmentShader: `
+                    varying float vBrightness;
+                    void main() {
+                        float dist = length(gl_PointCoord - vec2(0.5));
+                        if (dist > 0.5) discard;
+                        // Golden/Pink light butterflies
+                        vec3 color = vec3(1.0, 0.7, 0.4) * vBrightness * 2.0;
+                        float alpha = smoothstep(0.5, 0.1, dist);
+                        gl_FragColor = vec4(color, alpha * 0.9);
+                    }
+                `,
+                transparent: true,
+                depthWrite: false,
+                blending: THREE.AdditiveBlending
+            });
+
+            butterflies = new THREE.Points(geometry, material);
+            scene.add(butterflies);
+        }
+
+        // 4. Floating Petal Portrait (Floating 3D Portrait made of over 7,057 Petals)
+        function createHerPortrait() {
+            const width = 12;
+            const height = 12;
+            const petalsX = 85; 
+            const petalsY = 83; // Total ~7,055 petals
+            
+            const geometry = new THREE.BufferGeometry();
+            const positions = new Float32Array(petalsX * petalsY * 3);
+            const uvs = new Float32Array(petalsX * petalsY * 2);
+            const delays = new Float32Array(petalsX * petalsY);
+
+            let index = 0;
+            for (let y = 0; y < petalsY; y++) {
+                for (let x = 0; x < petalsX; x++) {
+                    const u = x / (petalsX - 1);
+                    const v = y / (petalsY - 1);
+
+                    // Distribute on a vertical canvas floating above the heart center
+                    positions[index * 3] = (u - 0.5) * width;
+                    positions[index * 3 + 1] = (v - 0.5) * height + 6.0; // Elevate
+                    positions[index * 3 + 2] = Math.sin(u * Math.PI) * Math.cos(v * Math.PI) * 0.5; // Slight curved curtain
+
+                    uvs[index * 2] = u;
+                    uvs[index * 2 + 1] = v;
+
+                    delays[index] = Math.random(); // Delay offset for waves
+                    index++;
+                }
+            }
+
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+            geometry.setAttribute('delay', new THREE.BufferAttribute(delays, 1));
+
+            // Load the portrait texture
+            const loader = new THREE.TextureLoader();
+            // Use a default gorgeous sketch portrait placeholder. Replace with your girlfriend's photo path!
+            const imageURL = 'https://picsum.photos/id/64/600/600'; 
+            const herTexture = loader.load(imageURL);
+
+            const material = new THREE.ShaderMaterial({
+                uniforms: {
+                    uMap: { value: herTexture },
+                    time: { value: 0 }
+                },
+                vertexShader: `
+                    uniform float time;
+                    attribute float delay;
+                    varying vec2 vUv;
+                    varying float vWave;
+
+                    void main() {
+                        vUv = uv;
+                        vec3 pos = position;
+                        
+                        // Floating wavy motion: "float({ waves: 2, ripples: ... })"
+                        float waveX = sin(time * 1.2 + position.y * 0.5 + delay * 2.0) * 0.15;
+                        float waveY = cos(time * 1.0 + position.x * 0.5 + delay * 2.0) * 0.15;
+                        float waveZ = sin(time * 0.8 + (position.x + position.y) * 0.3) * 0.3;
+                        
+                        pos.x += waveX;
+                        pos.y += waveY;
+                        pos.z += waveZ;
+
+                        vWave = waveZ;
+
+                        vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+                        // Petal sizing
+                        gl_PointSize = (4.0 + sin(time * 2.0 + delay * 10.0) * 1.0) * (300.0 / -mvPosition.z);
+                        gl_Position = projectionMatrix * mvPosition;
+                    }
+                `,
+                fragmentShader: `
+                    uniform sampler2D uMap;
+                    varying vec2 vUv;
+                    varying float vWave;
+
+                    void main() {
+                        // Round petal texture mapping
+                        float dist = length(gl_PointCoord - vec2(0.5));
+                        if (dist > 0.5) discard;
+
+                        vec4 texColor = texture2D(uMap, vUv);
+                        
+                        // Soft light/pink tint over dark/shadowed regions to maintain the magical look
+                        vec3 romanticPink = vec3(0.98, 0.41, 0.59);
+                        vec3 blendedColor = mix(texColor.rgb, romanticPink, 0.25 + vWave * 0.1);
+                        
+                        float alpha = smoothstep(0.5, 0.1, dist) * texColor.a;
+                        gl_FragColor = vec4(blendedColor * 1.1, alpha * 0.95);
+                    }
+                `,
+                transparent: true,
+                depthWrite: false,
+                blending: THREE.AdditiveBlending
+            });
+
+            herPortrait = new THREE.Points(geometry, material);
+            herPortrait.position.set(0, 1.5, 0);
+            scene.add(herPortrait);
+        }
+
+        // 5. Camera Spiral and Animation Sequence
+        let spiralProgress = 0;
+        const spiralSpeed = 0.005;
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const time = clock.getElapsedTime();
+            
+            // Update uniforms for custom shaders
+            if (stars) stars.material.uniforms.time.value = time;
+            if (gardenFlowers) {
+                gardenFlowers.material.uniforms.time.value = time;
+                gardenFlowers.material.uniforms.rippleTime.value = time;
+            }
+            if (butterflies) butterflies.material.uniforms.time.value = time;
+            if (herPortrait) herPortrait.material.uniforms.time.value = time;
+
+            // Camera spiral logic matching the video: "spiral({ from: 26, to: 0.95, turns: 1 })"
+            if (animationStarted && spiralProgress < 1.0) {
+                spiralProgress += spiralSpeed;
+                
+                const fromRadius = 45;
+                const toRadius = 15;
+                const currentRadius = THREE.MathUtils.lerp(fromRadius, toRadius, spiralProgress);
+                const currentHeight = THREE.MathUtils.lerp(50, 4.5, spiralProgress);
+                
+                // 1 full turn (2 * Math.PI) around the center
+                const angle = spiralProgress * Math.PI * 2 + (Math.PI / 2);
+                
+                camera.position.x = Math.cos(angle) * currentRadius;
+                camera.position.y = currentHeight;
+                camera.position.z = Math.sin(angle) * currentRadius;
+                
+                // Point camera towards the center of the garden
+                camera.lookAt(new THREE.Vector3(0, 3, 0));
+                
+                if (spiralProgress >= 1.0) {
+                    controls.target.set(0, 3, 0);
+                    // Fade in the overlays
+                    document.getElementById('overlay').style.opacity = '1';
+                }
+            } else {
+                controls.update();
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function startExperience() {
+            init();
+            animationStarted = true;
+            animate();
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+    </script>
+</body>
+</html>
